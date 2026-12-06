@@ -2,56 +2,70 @@
 
 As a Full-Stack Engineer at Shanghai Fanci, I worked on the internal portal staff used to manage member accounts and distribute documents. The company keeps the commercial application’s source code private. This reflection covers how I designed and verified archive imports around account matching, duplicate files and conflicts that needed staff review.
 
-[Engineering tickets](TICKETS.md)
+**Related system:** [Website & Membership Platform](https://github.com/Young501/website-membership-reflection) · [Engineering work log](TICKETS.md) — [OPS-04](TICKETS.md#ops-04), [OPS-05](TICKETS.md#ops-05), [OPS-06](TICKETS.md#ops-06), [OPS-09](TICKETS.md#ops-09), [OPS-10](TICKETS.md#ops-10).
 
-## My Contributions
+## My role
 
-- Built the separate staff workflow for member administration, password reset with session revocation, individual uploads, batch assignment and searchable file management.
-- Defined account matching and exception handling for bulk intake. The archive import supports review by company, explicit file conflict decisions and receipt-backed checks around retries.
-- Verified a monthly import through the member download experience, checking that older files remained available and that duplicate content was skipped.
+I built staff workflows for account administration, password resets, private file assignment and searchable document management. I also worked on batch intake, defined handling for ambiguous account matches and file conflicts, and checked an actual monthly import through the member-facing download path.
 
-## Overview
+**Stack:** Next.js, TypeScript, Prisma, PostgreSQL and private file storage.
 
-The operations portal was a staff-facing application for managing member accounts and distributing files. Operators prepared and assigned resources, and the member website served them to the correct accounts.
-
-## Business Challenge
-
-Staff received batches of files for multiple companies. Repeating an import could create duplicates. Company names could also change between deliveries, so blindly matching a folder to a similar account could send the wrong material to a client. Operators needed a routine for moving quickly through clear matches and stopping on records that required human confirmation.
-
-## Tech Stack
-
-Next.js, TypeScript, Prisma, shared PostgreSQL metadata, private file storage and a separate staff session.
-
-## System Architecture
+## The system boundary
 
 ```mermaid
-flowchart LR
-    O[Staff operator] --> P[Operations portal] --> V[Validate and match member]
-    V --> R[Review ambiguous matches]
-    R --> V
-    V --> D[Shared member and file metadata]
-    V --> S[Private file storage]
-    D --> M[Member website]
-    S --> M
+flowchart TD
+    O[Staff operator] --> P[Staff application]
+    P --> V[Preview and classify]
+    V -->|Ambiguous| H[Human review]
+    H -->|Confirmed mapping| V
+    V -->|Eligible group| C[Confirm and recheck]
+    C --> W[Write metadata and files]
+    W --> D[(Shared metadata)]
+    W --> F[(Private storage)]
+    M[Member] --> A[Member application and access check]
+    A --> D
+    A --> F
 ```
 
-## Engineering Decisions
+Staff and members use distinct application sessions. The two apps share metadata and storage so a successful assignment does not require a separate synchronisation process.
 
-The staff and member apps shared a database and a storage layer. Once staff assigned a file, the member view could retrieve the same record without a separate data synchronisation job. The apps still had distinct sessions and permissions, and both had to be verified when the shared schema or storage changed. During import review I proposed putting unresolved matches and file conflicts first, with counts and an expandable list for clear matches. This gave staff a short review queue while preserving the detail for spot checks.
+## Decisions that mattered
 
-## Technical Challenges
+### 1. Automate clear matches; hold ambiguous ones
 
-There were two different intake paths. The simpler upload matched normalised filenames to account names. The monthly archive process also had to deal with company folders and historical files. When two folder names differed from the corresponding member records, those files were held while the user confirmed the company changes. The account update preserved existing attachments, and the remaining files were then imported and checked from the member side.
+A company may change its name while an existing member already owns years of documents. Automatically assigning by a similar name would be convenient but could expose files to the wrong account.
 
-Import confirmation checks existing content again instead of relying on the preview alone. Serialising writes for the same member and checking the import receipt help the application handle retries and uncertain database outcomes.
+I separated clear matches from exceptions and proposed placing unresolved groups and conflicts at the top of the review. Operators could work through the smaller decision queue while retaining access to the complete preview. For a renamed company, the confirmed association updated the existing account rather than starting a new history.
 
-## Outcomes
+The trade-off was additional operator time for ambiguous cases. I considered this preferable to silently guessing ownership. The monthly import record supports this decision: unresolved groups were held for confirmation, then imported without discarding earlier attachments.
 
-**Completed a monthly import.** Staff could review company matches and conflicts. Confirmed company-name changes kept files associated with the existing member account, preserving older attachments and skipping duplicates.
+### 2. A preview is not a write guarantee
 
-**Verified through the member workflow.** Checks included actual member-side downloads as well as import records. Operational volumes remain under disclosure review.
+The application reclassifies files at confirmation, because the destination may have changed after an operator opened a preview. It distinguishes equivalent content from same-destination conflicts and serialises writes for the same member. A receipt supports retry handling when the result of a write is uncertain. Physical files and database references also have different failure modes; the deletion workflow stages files for possible restoration if the database operation fails.
+
+I would not claim that this makes the workflow exactly-once or fully atomic. The implementation record supports these mechanisms, but overlapping production confirmations and failure injection were not independently verified.
+
+A simplified example of the desired behaviour:
+
+| Input or event | Expected outcome |
+|---|---|
+| Same content already present | Skip the duplicate |
+| Same destination, different content | Ask for a conflict decision; preserve existing content |
+| Account match unresolved | Hold for operator review |
+| Retry after an uncertain result | Check recorded outcome before taking further action |
+
+This is an illustrative behaviour table, not a copied test report.
+
+### 3. Verify delivery as a member, not only as an operator
+
+A success count in the staff portal cannot prove that a recipient can download the intended document. During the recorded monthly import I checked the member-side view and actual downloads, including existing files. This was the useful end-to-end check.
+
+## Outcome and evidence
+
+The recorded monthly workflow completed after staff confirmed the ambiguous mappings. Earlier attachments were preserved and duplicates skipped. Member-side downloads were checked. More detailed concurrency safeguards are documented as implementation work rather than production-tested guarantees. Operational volume and customer details are not published.
 
 ## Reflection
 
-- **Make review decisions traceable across runs.** I would record automatic matches, human confirmations and deferred conflicts in the import receipt. A later operator could see which account association was confirmed and which exceptions need a new decision.
-- **Test overlapping confirmations and retries.** I would have two staff sessions preview different batches for the same member, then confirm in sequence. I would also simulate a lost response after a successful write and compare the retry receipt, member records and actual downloads.
+The shared database and local storage made sense for the two applications, but they couple deployment and recovery. If document volume or the number of application instances grew substantially, I would first evaluate private object storage and an explicit import state model. That would make retries and incomplete operations easier to reconcile without assuming a database transaction also covers the file store.
+
+I would also carry confirmed account-mapping decisions, conflicts and the scope of an import into an operator-readable receipt. This is not just a log: it would help someone decide whether a later run is a duplicate or a new business event. I would verify the design with overlapping confirmations and a deliberately lost response before claiming stronger delivery guarantees.
