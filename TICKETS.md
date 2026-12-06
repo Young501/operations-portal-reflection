@@ -1,6 +1,6 @@
 # Engineering tickets / Operations Management Portal
 
-[Case study](README.md)
+[Project reflection](README.md)
 
 **Record type** · Retrospectively documented engineering work. The ticket identifiers were created for this portfolio. Delivery labels reflect the available evidence. Acceptance criteria describe expected results for a synthetic replay unless the verification notes record a historical result.
 

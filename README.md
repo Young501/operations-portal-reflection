@@ -1,10 +1,6 @@
-# Operations Management Portal
+# Operations Management Portal — Engineering Reflection
 
-Shanghai Fanci · Commercial Engineering Case Study
-
-> **Confidentiality**
->
-> This is a commercial engineering case study. The original commercial source code, internal staff screens, member records, real filenames and import manifests are private.
+As a Full-Stack Engineer at Shanghai Fanci, I worked on the internal portal staff used to manage member accounts and distribute documents. The company keeps the commercial application’s source code private. This reflection covers how I designed and verified archive imports around account matching, duplicate files and conflicts that needed staff review.
 
 [Engineering tickets](TICKETS.md)
 
